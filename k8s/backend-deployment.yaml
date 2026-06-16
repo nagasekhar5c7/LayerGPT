@@ -1,0 +1,75 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lawyergpt-backend
+  namespace: lawyergpt
+  labels:
+    app.kubernetes.io/name: backend
+    app.kubernetes.io/part-of: lawyergpt
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: backend
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: backend
+        app.kubernetes.io/part-of: lawyergpt
+    spec:
+      containers:
+        - name: backend
+          image: lawyergptacr.azurecr.io/lawyergpt-backend:latest
+          ports:
+            - containerPort: 8000
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: lawyergpt-config
+            - secretRef:
+                name: lawyergpt-secrets
+          volumeMounts:
+            - name: chroma-data
+              mountPath: /app/chroma_db
+            - name: sqlite-data
+              mountPath: /app/data
+            - name: uploads
+              mountPath: /app/uploads
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+      volumes:
+        - name: chroma-data
+          persistentVolumeClaim:
+            claimName: chroma-data-pvc
+        - name: sqlite-data
+          persistentVolumeClaim:
+            claimName: sqlite-data-pvc
+        - name: uploads
+          persistentVolumeClaim:
+            claimName: uploads-pvc

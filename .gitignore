@@ -20,4 +20,7 @@ node_modules
 chroma_db/
 
 # Uploads
-.env
+uploads/
+
+# Kubernetes secrets (contains API keys)
+k8s/secrets.yaml

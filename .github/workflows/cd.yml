@@ -1,0 +1,86 @@
+name: CD
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+
+env:
+  ACR_LOGIN_SERVER: lawyergptacr.azurecr.io
+  AKS_CLUSTER_NAME: lawyergpt-aks
+  AKS_RESOURCE_GROUP: rg-lawyergpt
+  K8S_NAMESPACE: lawyergpt
+
+jobs:
+  build-and-deploy:
+    name: Build, Push & Deploy
+    runs-on: ubuntu-latest
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # ── Azure Authentication ──────────────────────────────────
+      - name: Login to Azure
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Login to ACR
+        run: az acr login --name lawyergptacr
+
+      # ── Build & Push Images ───────────────────────────────────
+      - name: Set image tag
+        id: tag
+        run: echo "SHA_SHORT=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
+
+      - name: Build & push backend image
+        run: |
+          docker build \
+            -f OPS/Dockerfile.backend \
+            -t ${{ env.ACR_LOGIN_SERVER }}/lawyergpt-backend:${{ steps.tag.outputs.SHA_SHORT }} \
+            -t ${{ env.ACR_LOGIN_SERVER }}/lawyergpt-backend:latest \
+            .
+          docker push ${{ env.ACR_LOGIN_SERVER }}/lawyergpt-backend --all-tags
+
+      - name: Build & push frontend image
+        run: |
+          docker build \
+            -f OPS/Dockerfile.frontend \
+            -t ${{ env.ACR_LOGIN_SERVER }}/lawyergpt-frontend:${{ steps.tag.outputs.SHA_SHORT }} \
+            -t ${{ env.ACR_LOGIN_SERVER }}/lawyergpt-frontend:latest \
+            .
+          docker push ${{ env.ACR_LOGIN_SERVER }}/lawyergpt-frontend --all-tags
+
+      # ── Deploy to AKS ────────────────────────────────────────
+      - name: Get AKS credentials
+        run: |
+          az aks get-credentials \
+            --resource-group ${{ env.AKS_RESOURCE_GROUP }} \
+            --name ${{ env.AKS_CLUSTER_NAME }} \
+            --overwrite-existing
+
+      - name: Deploy to AKS
+        run: |
+          kubectl set image deployment/lawyergpt-backend \
+            backend=${{ env.ACR_LOGIN_SERVER }}/lawyergpt-backend:${{ steps.tag.outputs.SHA_SHORT }} \
+            -n ${{ env.K8S_NAMESPACE }}
+
+          kubectl set image deployment/lawyergpt-frontend \
+            frontend=${{ env.ACR_LOGIN_SERVER }}/lawyergpt-frontend:${{ steps.tag.outputs.SHA_SHORT }} \
+            -n ${{ env.K8S_NAMESPACE }}
+
+      - name: Wait for rollout
+        run: |
+          kubectl rollout status deployment/lawyergpt-backend -n ${{ env.K8S_NAMESPACE }} --timeout=120s
+          kubectl rollout status deployment/lawyergpt-frontend -n ${{ env.K8S_NAMESPACE }} --timeout=120s
+
+      - name: Verify deployment
+        run: |
+          echo "=== Pods ==="
+          kubectl get pods -n ${{ env.K8S_NAMESPACE }}
+          echo ""
+          echo "=== Services ==="
+          kubectl get svc -n ${{ env.K8S_NAMESPACE }}

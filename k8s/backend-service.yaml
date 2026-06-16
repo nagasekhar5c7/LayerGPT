@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: lawyergpt-backend
+  namespace: lawyergpt
+  labels:
+    app.kubernetes.io/name: backend
+    app.kubernetes.io/part-of: lawyergpt
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: backend
+  ports:
+    - port: 8000
+      targetPort: 8000
+      protocol: TCP
