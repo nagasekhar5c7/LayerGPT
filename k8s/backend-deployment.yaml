@@ -22,6 +22,8 @@ spec:
         app.kubernetes.io/name: backend
         app.kubernetes.io/part-of: lawyergpt
     spec:
+      securityContext:
+        fsGroup: 1001
       containers:
         - name: backend
           image: lawyergptacr.azurecr.io/lawyergpt-backend:latest
